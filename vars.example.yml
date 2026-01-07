@@ -1,0 +1,33 @@
+---
+# Example variables file for OpenShift Console deployment
+# Copy this file to vars.yml and customize with your values
+# Then include it in your playbook with: vars_files: - vars.yml
+
+# Kubernetes Configuration
+kubeconfig_path: "/path/to/your/kubeconfig"
+namespace: "kube-system"
+
+# Console Configuration
+console_url: "console.example.com"
+console_image: "quay.io/openshift/origin-console:latest"
+console_replicas: 1
+
+# Kubernetes API Configuration
+# Replace with your actual API server endpoint
+k8s_api_endpoint: "https://your-k8s-api:6443"
+k8s_skip_tls_verify: "true"
+
+# Authentication Token
+# Generate with: kubectl create token openshift-console -n kube-system --duration=8760h
+# IMPORTANT: Replace YOUR_BEARER_TOKEN_HERE with your actual token
+bearer_token: "YOUR_BEARER_TOKEN_HERE"
+
+# Resource Names (usually don't need to change these)
+service_account_name: "openshift-console"
+deployment_name: "openshift-console-deployment"
+service_name: "openshift-console-service"
+secret_name: "console-token"
+ingress_name: "openshift-console-ingress"
+# route_name: "openshift-console-route"  # Use this instead of ingress_name for OpenShift Route
+clusterrolebinding_name: "openshift-console-binding"
+

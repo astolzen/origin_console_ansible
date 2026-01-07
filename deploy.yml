@@ -1,0 +1,257 @@
+---
+- name: Deploy OpenShift Origin Console to MicroShift
+  hosts: localhost
+  connection: local
+  gather_facts: false
+
+  vars:
+    # Kubernetes Configuration
+    # REQUIRED: Path to your kubeconfig file
+    kubeconfig_path: "/path/to/your/kubeconfig"
+    namespace: "kube-system"
+
+    # Console Configuration
+    # REQUIRED: Hostname/URL for accessing the console
+    console_url: "console.example.com"
+    console_image: "quay.io/openshift/origin-console:latest"
+    console_replicas: 1
+
+    # Kubernetes API Configuration
+    # REQUIRED: Your Kubernetes API server endpoint
+    k8s_api_endpoint: "https://your-k8s-api:6443"
+    k8s_skip_tls_verify: "true"
+
+    # Authentication Token
+    # REQUIRED: Generate with: kubectl create token openshift-console -n kube-system --duration=8760h
+    bearer_token: "YOUR_BEARER_TOKEN_HERE"
+
+    # Resource Names
+    service_account_name: "openshift-console"
+    deployment_name: "openshift-console-deployment"
+    service_name: "openshift-console-service"
+    secret_name: "console-token"
+    ingress_name: "openshift-console-ingress"
+    clusterrolebinding_name: "openshift-console-binding"
+
+  environment:
+    KUBECONFIG: "{{ kubeconfig_path }}"
+    K8S_AUTH_KUBECONFIG: "{{ kubeconfig_path }}"
+
+  tasks:
+    - name: Ensure kubernetes Python library is available
+      ansible.builtin.debug:
+        msg: "Using kubeconfig: {{ kubeconfig_path }}"
+
+    - name: Create ServiceAccount for OpenShift Console
+      kubernetes.core.k8s:
+        kubeconfig: "{{ kubeconfig_path }}"
+        state: present
+        definition:
+          apiVersion: v1
+          kind: ServiceAccount
+          metadata:
+            name: "{{ service_account_name }}"
+            namespace: "{{ namespace }}"
+
+    - name: Create ClusterRoleBinding for OpenShift Console
+      kubernetes.core.k8s:
+        kubeconfig: "{{ kubeconfig_path }}"
+        state: present
+        definition:
+          apiVersion: rbac.authorization.k8s.io/v1
+          kind: ClusterRoleBinding
+          metadata:
+            name: "{{ clusterrolebinding_name }}"
+          roleRef:
+            apiGroup: rbac.authorization.k8s.io
+            kind: ClusterRole
+            name: cluster-admin
+          subjects:
+            - kind: ServiceAccount
+              name: "{{ service_account_name }}"
+              namespace: "{{ namespace }}"
+
+    - name: Create Secret with Bearer Token
+      kubernetes.core.k8s:
+        kubeconfig: "{{ kubeconfig_path }}"
+        state: present
+        definition:
+          apiVersion: v1
+          kind: Secret
+          metadata:
+            name: "{{ secret_name }}"
+            namespace: "{{ namespace }}"
+          type: Opaque
+          data:
+            token: "{{ bearer_token | b64encode }}"
+
+    - name: Create Deployment for OpenShift Console
+      kubernetes.core.k8s:
+        kubeconfig: "{{ kubeconfig_path }}"
+        state: present
+        definition:
+          apiVersion: apps/v1
+          kind: Deployment
+          metadata:
+            name: "{{ deployment_name }}"
+            namespace: "{{ namespace }}"
+            labels:
+              app: openshift-console
+          spec:
+            replicas: "{{ console_replicas }}"
+            selector:
+              matchLabels:
+                app: openshift-console
+            template:
+              metadata:
+                labels:
+                  app: openshift-console
+              spec:
+                serviceAccountName: "{{ service_account_name }}"
+                securityContext:
+                  runAsNonRoot: true
+                  seccompProfile:
+                    type: RuntimeDefault
+                containers:
+                  - name: openshift-console-app
+                    image: "{{ console_image }}"
+                    securityContext:
+                      allowPrivilegeEscalation: false
+                      capabilities:
+                        drop:
+                          - ALL
+                    env:
+                      - name: BRIDGE_USER_AUTH
+                        value: "disabled"
+                      - name: BRIDGE_K8S_MODE
+                        value: "off-cluster"
+                      - name: BRIDGE_K8S_MODE_OFF_CLUSTER_ENDPOINT
+                        value: "{{ k8s_api_endpoint }}"
+                      - name: BRIDGE_K8S_MODE_OFF_CLUSTER_SKIP_VERIFY_TLS
+                        value: "{{ k8s_skip_tls_verify }}"
+                      - name: BRIDGE_K8S_AUTH
+                        value: "bearer-token"
+                      - name: BRIDGE_K8S_AUTH_BEARER_TOKEN
+                        valueFrom:
+                          secretKeyRef:
+                            name: "{{ secret_name }}"
+                            key: token
+                    ports:
+                      - containerPort: 9000
+                        name: http
+                        protocol: TCP
+
+    - name: Create Service for OpenShift Console
+      kubernetes.core.k8s:
+        kubeconfig: "{{ kubeconfig_path }}"
+        state: present
+        definition:
+          apiVersion: v1
+          kind: Service
+          metadata:
+            name: "{{ service_name }}"
+            namespace: "{{ namespace }}"
+          spec:
+            selector:
+              app: openshift-console
+            ports:
+              - port: 9000
+                targetPort: 9000
+                protocol: TCP
+                name: http
+            type: ClusterIP
+
+    - name: Create Ingress for OpenShift Console
+      kubernetes.core.k8s:
+        kubeconfig: "{{ kubeconfig_path }}"
+        state: present
+        definition:
+          # ========================================
+          # TRAEFIK INGRESS (k3s default)
+          # Active configuration - uncomment this section for Traefik
+          # ========================================
+          # apiVersion: networking.k8s.io/v1
+          # kind: Ingress
+          # metadata:
+          #   name: "{{ ingress_name }}"
+          #   namespace: "{{ namespace }}"
+          #   annotations:
+          #     traefik.ingress.kubernetes.io/router.entrypoints: web
+          # spec:
+          #   ingressClassName: traefik
+          #   rules:
+          #     - host: "{{ console_url }}"
+          #       http:
+          #         paths:
+          #           - path: /
+          #             pathType: Prefix
+          #             backend:
+          #               service:
+          #                 name: "{{ service_name }}"
+          #                 port:
+          #                   number: 9000
+
+          # ========================================
+          # NGINX INGRESS
+          # Uncomment this section and comment out Traefik section above for nginx-ingress
+          # ========================================
+          # apiVersion: networking.k8s.io/v1
+          # kind: Ingress
+          # metadata:
+          #   name: "{{ ingress_name }}"
+          #   namespace: "{{ namespace }}"
+          #   annotations:
+          #     nginx.ingress.kubernetes.io/ssl-redirect: "false"
+          #     nginx.ingress.kubernetes.io/backend-protocol: "HTTP"
+          # spec:
+          #   ingressClassName: nginx
+          #   rules:
+          #     - host: "{{ console_url }}"
+          #       http:
+          #         paths:
+          #           - path: /
+          #             pathType: Prefix
+          #             backend:
+          #               service:
+          #                 name: "{{ service_name }}"
+          #                 port:
+          #                   number: 9000
+
+          # ========================================
+          # OPENSHIFT ROUTER (MicroShift/OpenShift)
+          # For OpenShift/MicroShift, use Route instead of Ingress
+          # Comment out the Ingress sections above and uncomment this Route definition
+          # Note: Change 'kind: Ingress' to 'kind: Route' in the task above
+          # ========================================
+          apiVersion: route.openshift.io/v1
+          kind: Route
+          metadata:
+            name: openshift-console-route
+            namespace: "{{ namespace }}"
+          spec:
+            host: "{{ console_url }}"
+            port:
+              targetPort: http
+            to:
+              kind: Service
+              name: "{{ service_name }}"
+              weight: 100
+            wildcardPolicy: None
+
+    - name: Wait for Deployment to be ready
+      kubernetes.core.k8s_info:
+        kubeconfig: "{{ kubeconfig_path }}"
+        kind: Deployment
+        name: "{{ deployment_name }}"
+        namespace: "{{ namespace }}"
+      register: deployment_info
+      until: deployment_info.resources[0].status.readyReplicas | default(0) >= console_replicas
+      retries: 30
+      delay: 10
+
+    - name: Display deployment information
+      ansible.builtin.debug:
+        msg:
+          - "OpenShift Console deployed successfully!"
+          - "Access the console at: http://{{ console_url }}"
+          - "Note: Make sure {{ console_url }} resolves to your ingress controller IP"

@@ -1,0 +1,36 @@
+# Ansible
+*.retry
+.ansible/
+ansible.log
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+venv/
+ENV/
+env/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Local configuration files (with actual credentials)
+local.yml
+local_*.yml
+*.local.yml
+secrets.yml
+
+# Kubeconfig files
+kubeconfig
+*.kubeconfig
+

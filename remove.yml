@@ -1,0 +1,112 @@
+---
+- name: Remove OpenShift Origin Console from MicroShift
+  hosts: localhost
+  connection: local
+  gather_facts: false
+
+  vars:
+    # Kubernetes Configuration
+    kubeconfig_path: "/path/to/your/kubeconfig"
+    namespace: "kube-system"
+
+    # Resource Names
+    service_account_name: "openshift-console"
+    deployment_name: "openshift-console-deployment"
+    service_name: "openshift-console-service"
+    secret_name: "console-token"
+    ingress_name: "openshift-console-ingress"
+    # route_name: "openshift-console-route"  # Use this for OpenShift Route
+    clusterrolebinding_name: "openshift-console-binding"
+
+  environment:
+    KUBECONFIG: "{{ kubeconfig_path }}"
+    K8S_AUTH_KUBECONFIG: "{{ kubeconfig_path }}"
+
+  tasks:
+    # ========================================
+    # Remove Ingress (for Traefik/nginx)
+    # Use this task if you deployed with Ingress
+    # ========================================
+    - name: Remove Ingress for OpenShift Console
+      kubernetes.core.k8s:
+        kubeconfig: "{{ kubeconfig_path }}"
+        state: absent
+        api_version: networking.k8s.io/v1
+        kind: Ingress
+        name: "{{ ingress_name }}"
+        namespace: "{{ namespace }}"
+      ignore_errors: true
+
+    # ========================================
+    # Remove Route (for OpenShift/MicroShift)
+    # Comment out the Ingress task above and uncomment this if you used OpenShift Route
+    # Also uncomment route_name in vars section above
+    # ========================================
+    # - name: Remove Route for OpenShift Console
+    #   kubernetes.core.k8s:
+    #     kubeconfig: "{{ kubeconfig_path }}"
+    #     state: absent
+    #     api_version: route.openshift.io/v1
+    #     kind: Route
+    #     name: "{{ route_name }}"
+    #     namespace: "{{ namespace }}"
+    #   ignore_errors: true
+
+    - name: Remove Service for OpenShift Console
+      kubernetes.core.k8s:
+        kubeconfig: "{{ kubeconfig_path }}"
+        state: absent
+        api_version: v1
+        kind: Service
+        name: "{{ service_name }}"
+        namespace: "{{ namespace }}"
+      ignore_errors: true
+
+    - name: Remove Deployment for OpenShift Console
+      kubernetes.core.k8s:
+        kubeconfig: "{{ kubeconfig_path }}"
+        state: absent
+        api_version: apps/v1
+        kind: Deployment
+        name: "{{ deployment_name }}"
+        namespace: "{{ namespace }}"
+      ignore_errors: true
+
+    - name: Wait for Deployment pods to be terminated
+      ansible.builtin.pause:
+        seconds: 10
+
+    - name: Remove Secret with Bearer Token
+      kubernetes.core.k8s:
+        kubeconfig: "{{ kubeconfig_path }}"
+        state: absent
+        api_version: v1
+        kind: Secret
+        name: "{{ secret_name }}"
+        namespace: "{{ namespace }}"
+      ignore_errors: true
+
+    - name: Remove ClusterRoleBinding for OpenShift Console
+      kubernetes.core.k8s:
+        kubeconfig: "{{ kubeconfig_path }}"
+        state: absent
+        api_version: rbac.authorization.k8s.io/v1
+        kind: ClusterRoleBinding
+        name: "{{ clusterrolebinding_name }}"
+      ignore_errors: true
+
+    - name: Remove ServiceAccount for OpenShift Console
+      kubernetes.core.k8s:
+        kubeconfig: "{{ kubeconfig_path }}"
+        state: absent
+        api_version: v1
+        kind: ServiceAccount
+        name: "{{ service_account_name }}"
+        namespace: "{{ namespace }}"
+      ignore_errors: true
+
+    - name: Display removal confirmation
+      ansible.builtin.debug:
+        msg:
+          - "OpenShift Console removed successfully!"
+          - "All resources have been cleaned up from namespace: {{ namespace }}"
